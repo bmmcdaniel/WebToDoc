@@ -1,0 +1,155 @@
+WebToDoc — Application Specification
+Version 1.1 | 2026-02-24
+================================================================================
+
+OVERVIEW
+--------
+WebToDoc is a Python command-line application that fetches web pages from a
+list of URLs, processes and cleans their content, and compiles them into a
+single formatted Word (.docx) document.
+
+
+INPUT
+-----
+The application accepts a plain text file or a YAML file as input.
+
+Text file (.txt):
+  - One URL per line.
+  - Blank lines are ignored.
+  - Lines beginning with "#" are treated as comments and ignored.
+  - Malformed lines produce a console warning but do not halt execution.
+  - URLs missing the "https://" scheme have it added automatically.
+
+YAML file (.yaml or .yml, auto-detected by extension):
+  Top-level keys:
+    urls:        (required) List of URLs to fetch.
+    title:       (optional) Document title; overrides the output filename default.
+    no_process:  (optional) Boolean. Set to true to disable domain-specific
+                 processing (equivalent to passing -n on the command line).
+    template:    (optional) Path to a custom Word reference template.
+
+  Example:
+    urls:
+      - https://example.blogspot.com/post-one
+      - https://example.blogspot.com/post-two
+    title: My Compiled Document
+    no_process: false
+
+If input_file or output_file are not supplied as command-line arguments, the
+application prompts for them interactively.
+
+
+OUTPUT
+------
+- A single .docx file.
+- If more than one URL was provided, the document opens with a title page
+  followed by a clickable Table of Contents (one entry per webpage).
+- Each webpage begins on a new page.
+- The final page is a "Retrieval Information" page listing the UTC timestamp
+  when the URLs were fetched, the list of successfully retrieved URLs, and
+  (if any) the list of URLs that failed.
+
+
+DOCUMENT STYLING
+----------------
+- Output uses a Word reference template for styles: headings, body text,
+  bulleted and numbered lists, etc.
+- The default template is embedded in the application as base64-encoded data
+  and does not require a separate file at runtime.
+- A custom template can be supplied with --template; that file must be present
+  at execution time.
+
+
+WEB FETCHING
+------------
+- Pages are fetched concurrently (up to 5 workers).
+- HTTP timeout is configurable via --timeout (default: 30 seconds). This
+  timeout applies to both page fetching and image downloading.
+- A Chrome User-Agent header is sent with all requests.
+- URLs that fail on the first pass are retried once after all other URLs have
+  been fetched.
+
+
+CONTENT PROCESSING
+------------------
+Domain-specific processing is ENABLED by default. Pass -n / --no-process to
+use generic extraction for all domains instead.
+
+  blogspot.com  — Extracts the post body only. Removes the header, footer,
+                  sidebar(s), comments section, and share/social buttons.
+
+  Placeholders (fall back to generic extraction):
+    medium.com, substack.com, nytimes.com, reddit.com,
+    WordPress sites (auto-detected via "wp-content" in HTML)
+
+  Generic (BaseProcessor) — Extracts <body> content and removes scripts,
+    stylesheets, <nav> elements, <noscript> blocks, and iframes.
+
+Each page is also checked for a top-level <h1>. If none is found, one is
+inserted using the page title extracted from the <title> tag (or the URL path
+as a fallback).
+
+
+IMAGE HANDLING
+--------------
+- Images are downloaded and embedded inline in the output document.
+- Downloads are concurrent (up to 5 workers per page).
+- Images are scaled to fit within the usable page area:
+    Maximum width:  6 inches  (576 px at 96 dpi)
+    Maximum height: 9 inches  (864 px at 96 dpi)
+    (Assumes an 11-inch page with 1-inch top and bottom margins.)
+  The scale factor is computed for both dimensions and the more restrictive
+  value is applied, preserving the original aspect ratio.
+- Images smaller than 20 px in either dimension are discarded (tracking pixels).
+- Relative image URLs are resolved against the source page URL before download.
+
+
+PROGRESS FEEDBACK
+-----------------
+Without -v: the application prints one-line status messages at each stage
+  (Fetching pages, Processing pages, Downloading images, Converting...).
+With -v / --verbose: tqdm ASCII progress bars are shown for both the
+  page-fetch stage and the image-download stage.
+
+
+COMMAND-LINE INTERFACE
+----------------------
+  python WebToDoc.py [input_file] [output_file] [options]
+
+  Positional arguments:
+    input_file          Path to URL list (.txt or .yaml/.yml).
+                        Prompted interactively if omitted.
+    output_file         Output .docx filename.
+                        Prompted interactively if omitted.
+
+  Options:
+    -n, --no-process    Disable domain-specific content extraction.
+                        (Default: domain-specific processing is enabled.)
+    -t N, --timeout N   HTTP timeout in seconds for page and image requests.
+                        (Default: 30)
+    --title TEXT        Document title shown on the title page.
+                        (Default: output filename without extension)
+    --template PATH     Path to a custom Word reference template (.docx).
+    -v, --verbose       Show tqdm progress bars during fetching and
+                        image downloading.
+    --version           Display version number and exit.
+    -h, --help          Display help and exit.
+
+
+DEPENDENCIES
+------------
+Python packages (see requirements.txt):
+  requests, beautifulsoup4, lxml, Pillow, pyyaml, pypandoc, tqdm
+
+External binary (must be installed separately):
+  Pandoc — https://pandoc.org/installing.html
+
+Lua filter (bundled alongside WebToDoc.py):
+  pagebreak.lua — Converts HTML page-break divs to native Word page breaks
+                  during Pandoc conversion. Auto-loaded if present.
+
+
+FUTURE EXTENSIONS
+-----------------
+- Additional output formats (PDF, HTML, Markdown).
+- Full implementations of the Medium, Substack, NYTimes, and Reddit processors.

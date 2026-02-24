@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Generated output (exclude template)
+*.docx
+!Default Word Template.docx
+
+# Build/test artifacts
+_*.docx
+_*.txt
+
+# Backups
+_Backups/
+
+# IDE
+.idea/
+.vscode/
